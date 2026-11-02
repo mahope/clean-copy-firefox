@@ -66,7 +66,7 @@ git tag v1.5.3-fx && git push origin main v1.5.3-fx
 
 **The first listed submission must be made manually** in the
 [AMO Developer Hub](https://addons.mozilla.org/developers/) (add-on ID
-`clean-copy-md@mahope.dk`, name "Clean Copy MD" - see the listing kit). The
+`clean-copy-md@mahoje.dk`, name "Clean Copy MD" - see the listing kit). The
 API only submits new versions of an existing add-on.
 
 One-time setup of the two repository secrets (Settings -> Secrets and variables -> Actions):
