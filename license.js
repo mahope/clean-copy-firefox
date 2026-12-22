@@ -102,7 +102,10 @@
     var req = buildRequest(endpoint, key, deviceId);
     try {
       var res = await post(req.url, req.body);
-      return { status: res && res.status ? res.status : 0, data: (res && res.data) || {} };
+      // Every API answer is JSON with a boolean `ok`. Anything else (cut-off
+      // body, HTML error page) says nothing about the license: temporary.
+      if (!res || !res.data || typeof res.data.ok !== 'boolean') return { status: 0, data: {} };
+      return { status: res.status || 0, data: res.data };
     } catch (e) {
       return { status: 0, data: {} };
     }

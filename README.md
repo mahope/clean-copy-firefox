@@ -48,12 +48,6 @@ Clean Copy does exactly one thing on the page you're looking at, when you ask it
 
 Full text: [store/privacy-policy.md](store/privacy-policy.md)
 
-## Tests
-
-```bash
-node tools/test_clean_copy.js
-```
-
 ## Building the package
 
 The add-on is not minified, bundled or transpiled: the files in the package are the files in this repository. The build only zips them (repository-only files are listed in `web-ext-config.mjs`). With Node.js 20 or newer:
@@ -82,7 +76,7 @@ when a `vX.Y.Z` (or `vX.Y.Z-fx`) tag is pushed. The tag must equal the
 
 ```bash
 # bump "version" in manifest.json, commit, then:
-git tag v1.5.5-fx && git push origin main v1.5.5-fx
+git tag vX.Y.Z-fx && git push origin main vX.Y.Z-fx
 ```
 
 **The first listed submission must be made manually** in the
@@ -100,11 +94,11 @@ One-time setup of the two repository secrets (Settings -> Secrets and variables 
 ## Clean Copy Pro
 
 Pro ($19/year, 5 devices) adds custom find/replace cleanup rules that run after every copy.
-[Buy Clean Copy Pro](https://buy.stripe.com/6oU4gy76PgvgdBIdAXbMQ00); the license key arrives by email right after payment.
+[Buy Clean Copy Pro](https://buy.stripe.com/6oU4gy76PgvgdBIdAXbMQ00?utm_source=github&utm_medium=readme&client_reference_id=firefox-addon_readme_github); the license key arrives by email right after payment.
 Paste it on the add-on's options page (`about:addons` -> Clean Copy MD -> Options) and click **Activate**.
 
-The key is checked on activation and then about once a day while Pro is active.
-If the server cannot be reached, Pro keeps working for up to 7 days after the last successful check.
+The key is checked on activation and then about once a day, and when you open the options page, while Pro is active.
+If the server cannot be reached, the add-on tries again at most once an hour as you use it, and Pro keeps working for up to 7 days after the last successful check.
 **Remove license** frees the device slot so you can move the license to another machine.
 
 ## The Clean Copy family

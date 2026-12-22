@@ -30,7 +30,11 @@ function load({ stored = {}, consent = CONSENT, api, clipboard, selection = [] }
     fetch: async (url, init) => {
       env.requests.push({ url, body: JSON.parse(init.body) });
       if (!api) throw new TypeError('offline');
-      return { status: api.status, json: async () => api.data };
+      if (api.before) api.before(env);
+      return { status: api.status, json: async () => {
+        if (api.data === undefined) throw new SyntaxError('not JSON');
+        return api.data;
+      } };
     },
     // No `offscreen`: Firefox does not have it.
     chrome: {
@@ -103,9 +107,9 @@ test('no re-validation when consent is withdrawn', async () => {
   assert.strictEqual(env.store.proLicense, KEY);
 });
 
-test('503 and offline keep the license, 403 drops it', async () => {
+test('503, offline and non-JSON answers keep the license, 403 drops it', async () => {
   const stored = { proLicense: KEY, validatedAt: Date.now() - 2 * DAY, deviceId: 'd1' };
-  for (const api of [undefined, { status: 503, data: { ok: false } }]) {
+  for (const api of [undefined, { status: 503, data: { ok: false } }, { status: 200 }, { status: 403 }]) {
     const env = load({ stored, api });
     await settle();
     assert.strictEqual(env.requests.length, 1);
@@ -115,4 +119,36 @@ test('503 and offline keep the license, 403 drops it', async () => {
   const env = load({ stored, api: { status: 403, data: { ok: false, error: 'This license has been revoked.' } } });
   await settle();
   assert.strictEqual(env.store.proLicense, undefined);
+});
+
+test('during an outage, wake-ups within the hour do not call the server again', async () => {
+  const stored = { proLicense: KEY, validatedAt: Date.now() - 2 * DAY, deviceId: 'd1' };
+  const first = load({ stored });
+  await settle();
+  assert.strictEqual(first.requests.length, 1);
+  // Firefox unloads the event page: memory is gone, storage is not.
+  const second = load({ stored: first.store });
+  await settle();
+  assert.strictEqual(second.requests.length, 0);
+  const later = load({ stored: { ...first.store, lastRevalidateAt: Date.now() - 61 * 60 * 1000 } });
+  await settle();
+  assert.strictEqual(later.requests.length, 1);
+});
+
+test('a late answer for an old key does not touch a newly activated key', async () => {
+  const NEW_KEY = 'f'.repeat(32);
+  for (const answer of [
+    { status: 403, data: { ok: false, error: 'License expired.' } },
+    { status: 200, data: { ok: true, valid: true, expires_at: '2020-01-01T00:00:00Z' } },
+  ]) {
+    const env = load({
+      stored: { proLicense: KEY, validatedAt: Date.now() - 2 * DAY, deviceId: 'd1' },
+      api: { ...answer, before: (e) => Object.assign(e.store, { proLicense: NEW_KEY, proExpires: 'new', validatedAt: 1 }) },
+    });
+    await settle();
+    assert.strictEqual(env.requests.length, 1);
+    assert.strictEqual(env.store.proLicense, NEW_KEY);
+    assert.strictEqual(env.store.proExpires, 'new');
+    assert.strictEqual(env.store.validatedAt, 1);
+  }
 });

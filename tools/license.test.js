@@ -145,6 +145,18 @@ test('check: expired (403) is invalid; 503/5xx/network are temporary', async () 
   assert.strictEqual((await L.check(fakeApi(['network']).post, KEY, DEVICE)).result, 'temporary');
 });
 
+test('an answer that is not the API\'s JSON is temporary, whatever the status', async () => {
+  // fetchPost turns a cut-off body or an HTML error page into data {}.
+  for (const status of [200, 403, 404]) {
+    for (const data of [{}, null, { message: 'Forbidden' }]) {
+      assert.strictEqual((await L.check(fakeApi([{ status, data }]).post, KEY, DEVICE)).result, 'temporary');
+      assert.strictEqual((await L.activate(fakeApi([{ status, data }]).post, KEY, DEVICE)).result, 'temporary');
+    }
+  }
+  const api = fakeApi([{ status: 200, data: { ok: true, valid: false, reason: 'not_activated' } }, { status: 200, data: {} }]);
+  assert.strictEqual((await L.check(api.post, KEY, DEVICE)).result, 'temporary');
+});
+
 test('deactivate: calls the API with product, never throws', async () => {
   const api = fakeApi([{ status: 200, data: { ok: true, deactivated: true, devices_in_use: 0 } }]);
   assert.strictEqual(await L.deactivate(api.post, KEY, DEVICE), true);

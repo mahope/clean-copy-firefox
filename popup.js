@@ -40,8 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       if (response && response.content) {
-        // Popup closes on focus loss — write to clipboard here too so the
-        // popup path works even if the offscreen channel hiccups.
+        // The background script only returns the text here; the popup copies it.
         navigator.clipboard.writeText(response.content).then(() => {
           statusDiv.textContent = `✅ Copied! (${response.content.length} chars)`;
           statusDiv.className = 'status success';

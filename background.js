@@ -1,7 +1,7 @@
 /**
- * Clean Copy — Background Service Worker
+ * Clean Copy — Background script (Firefox event page)
  * Context menu, keyboard shortcut, HTML→Markdown conversion,
- * clipboard via offscreen document, toast injected on demand.
+ * clipboard, toast injected on demand.
  * Permissions: activeTab only — no host_permissions, no static content scripts.
  * Pro: custom cleanup rules from chrome.storage are applied after every copy.
  */
@@ -399,26 +399,29 @@ function loadProState(d) {
 }
 
 /* Re-validate in the background about once a day so paying users keep Pro
- * without opening the options page. Offline attempts are throttled to one
- * per hour; the stored validatedAt is only moved on a successful check. */
+ * without opening the options page. Attempts are at most one per hour,
+ * stored because Firefox unloads this page when idle; validatedAt is only
+ * moved on a successful check. */
 let revalidating = false;
-let lastRevalidateAttempt = 0;
 async function maybeRevalidate() {
   const now = Date.now();
-  if (revalidating || now - lastRevalidateAttempt < 60 * 60 * 1000) return;
+  if (revalidating) return;
   if (!CleanCopyLicense.needsRevalidation(proState.license, now)) return;
   revalidating = true;
-  lastRevalidateAttempt = now;
   try {
-    const d = await chrome.storage.local.get(['proLicense', 'deviceId']);
+    const d = await chrome.storage.local.get(['proLicense', 'deviceId', 'lastRevalidateAt']);
     if (!d || !d.proLicense) return;
+    if (Math.abs(now - d.lastRevalidateAt) < 60 * 60 * 1000) return;
     if (!await CleanCopyLicense.hasConsent(chrome.permissions)) return;
     let device = d.deviceId;
     if (!CleanCopyLicense.isValidDeviceId(device)) {
       device = CleanCopyLicense.newDeviceId();
       await chrome.storage.local.set({ deviceId: device });
     }
+    await chrome.storage.local.set({ lastRevalidateAt: now });
     const res = await CleanCopyLicense.check(CleanCopyLicense.fetchPost, d.proLicense, device);
+    // The key may have been replaced or removed on the options page meanwhile.
+    if ((await chrome.storage.local.get(['proLicense'])).proLicense !== d.proLicense) return;
     if (res.result === 'valid') {
       await chrome.storage.local.set({ proExpires: res.expiresAt || '', validatedAt: Date.now() });
     } else if (res.result === 'invalid') {

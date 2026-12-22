@@ -33,7 +33,7 @@ function showLicensed(expiresAt, note) {
   setStatus(st, note ? base + ' ' + note : base, 'ok');
   document.getElementById('license-key').value = '';
   document.getElementById('deactivate').hidden = false;
-  document.getElementById('buy-pro').hidden = true;
+  document.getElementById('buy-row').hidden = true;
 }
 
 function showUnlicensed(msg, keyStored) {
@@ -42,7 +42,7 @@ function showUnlicensed(msg, keyStored) {
   const st = document.getElementById('license-status');
   if (msg) setStatus(st, msg, 'error');
   document.getElementById('deactivate').hidden = !keyStored;
-  document.getElementById('buy-pro').hidden = false;
+  document.getElementById('buy-row').hidden = false;
 }
 
 function saveValid(key, res) {
@@ -54,11 +54,16 @@ function clearLicense() {
   return new Promise((resolve) => chrome.storage.local.remove(LICENSE_KEYS, resolve));
 }
 
+/** Returns whether Pro is active, or null if the key changed during the check. */
 async function checkSavedLicense(stored) {
   const key = stored.proLicense;
   const consent = await L.hasConsent(chrome.permissions);
   const res = consent ? await L.check(L.fetchPost, key, await deviceId())
     : { result: 'temporary', message: 'Paste your key and click Activate to allow the license check.' };
+  const current = await new Promise((resolve) => chrome.storage.local.get(['proLicense'], resolve));
+  // A replaced key keeps its own status. A key that is gone is not brought back,
+  // but the background script may have dropped it as invalid: then say why.
+  if (current.proLicense !== key && (current.proLicense || res.result !== 'invalid')) return null;
   if (res.result === 'valid') {
     await saveValid(key, res);
     showLicensed(res.expiresAt);
@@ -90,9 +95,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   chrome.storage.local.get(LICENSE_KEYS, (data) => {
     if (data.proLicense) {
-      loadRules(L.isProActive(data, Date.now()));
+      const wasActive = L.isProActive(data, Date.now());
+      loadRules(wasActive);
       setStatus(licStatus, 'Checking license…');
-      checkSavedLicense(data).then((active) => loadRules(active));
+      checkSavedLicense(data).then((active) => {
+        // Reloading discards unsaved rules, so only do it when Pro changed.
+        if (active !== null && active !== wasActive) loadRules(active);
+      });
     } else {
       showUnlicensed();
       loadRules(false);
@@ -130,7 +139,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const freed = canCall ? await L.deactivate(L.fetchPost, data.proLicense, await deviceId()) : false;
     await clearLicense();
     showUnlicensed(freed ? 'License removed from this device.'
-      : 'License removed from this device. The server could not be reached, so the device slot may still count as used.');
+      : 'License removed from this device. The device slot may still count as used.');
     loadRules(false);
   });
 
