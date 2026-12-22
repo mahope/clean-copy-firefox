@@ -2,7 +2,7 @@
 
 Copy any selected text as **clean, formatted Markdown** — right from your browser's right-click menu. No more messy pastes with broken styling, inline CSS junk, or lost formatting.
 
-![Version](https://img.shields.io/badge/version-1.4.1-blue) ![Firefox](https://img.shields.io/badge/Firefox-MV3-orange) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
+![Version](https://img.shields.io/badge/version-1.5.5-blue) ![Firefox](https://img.shields.io/badge/Firefox-MV3-orange) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ![Extension demo](demo-extension.gif)
 
@@ -24,7 +24,7 @@ This is the Firefox port of [Clean Copy](https://github.com/mahope/clean-copy) (
 
 ## Install from source (~30 seconds)
 
-No build step. No dependencies. Plain JavaScript.
+No build step. No dependencies. Plain JavaScript. Requires Firefox 142 or newer (desktop).
 
 1. Download or clone this repository:
    ```bash
@@ -42,13 +42,28 @@ Note: temporary add-ons are removed when Firefox restarts. A signed listing on a
 Clean Copy does exactly one thing on the page you're looking at, when you ask it to. There is:
 
 - **No analytics, no tracking, no telemetry**
-- **No network requests** — nothing leaves your browser
-- Declared data collection: **none** (`data_collection_permissions` in the manifest)
+- **No network requests in the free version** — nothing leaves your browser
+- **One exception, only if you activate Pro**: the license key, a random device ID and the product name are sent to `https://mahope.tools/api/license/`, after Firefox has asked for your permission. The text you copy and the pages you visit are never sent.
+- Declared data collection: **none required**. Optional, for Pro only: `authenticationInfo` (the license key) and `technicalAndInteraction` (the random device ID). You can withdraw it in `about:addons`.
 
-## Tests
+Full text: [store/privacy-policy.md](store/privacy-policy.md)
+
+## Building the package
+
+The add-on is not minified, bundled or transpiled: the files in the package are the files in this repository. The build only zips them (repository-only files are listed in `web-ext-config.mjs`). With Node.js 20 or newer:
+
+```bash
+npx web-ext@10 lint --warnings-as-errors
+npx web-ext@10 build --overwrite-dest   # -> web-ext-artifacts/clean_copy_md-<version>.zip
+```
+
+Because nothing is generated, AMO does not need a separate source code upload.
+
+Tests:
 
 ```bash
 node tools/test_clean_copy.js
+node --test tools/license.test.js tools/background.test.js
 ```
 
 ## Publishing (maintainers)
@@ -61,12 +76,12 @@ when a `vX.Y.Z` (or `vX.Y.Z-fx`) tag is pushed. The tag must equal the
 
 ```bash
 # bump "version" in manifest.json, commit, then:
-git tag v1.5.3-fx && git push origin main v1.5.3-fx
+git tag vX.Y.Z-fx && git push origin main vX.Y.Z-fx
 ```
 
 **The first listed submission must be made manually** in the
 [AMO Developer Hub](https://addons.mozilla.org/developers/) (add-on ID
-`clean-copy-md@mahoje.dk`, name "Clean Copy MD" - see the listing kit). The
+`clean-copy-md@mahoje.dk`, name "Clean Copy MD" - listing texts and reviewer notes are in [`store/`](store/)). The
 API only submits new versions of an existing add-on.
 
 One-time setup of the two repository secrets (Settings -> Secrets and variables -> Actions):
@@ -75,6 +90,16 @@ One-time setup of the two repository secrets (Settings -> Secrets and variables 
 |---|---|
 | `AMO_JWT_ISSUER` | addons.mozilla.org -> Tools -> Manage API Keys (https://addons.mozilla.org/developers/addon/api/key/) -> "JWT issuer" |
 | `AMO_JWT_SECRET` | Same page -> "JWT secret" (shown once; regenerate if lost) |
+
+## Clean Copy Pro
+
+Pro ($19/year, 5 devices) adds custom find/replace cleanup rules that run after every copy.
+[Buy Clean Copy Pro](https://buy.stripe.com/6oU4gy76PgvgdBIdAXbMQ00?utm_source=github&utm_medium=readme&client_reference_id=firefox-addon_readme_github); the license key arrives by email right after payment.
+Paste it on the add-on's options page (`about:addons` -> Clean Copy MD -> Options) and click **Activate**.
+
+The key is checked on activation and then about once a day, and when you open the options page, while Pro is active.
+If the server cannot be reached, the add-on tries again at most once an hour as you use it, and Pro keeps working for up to 7 days after the last successful check.
+**Remove license** frees the device slot so you can move the license to another machine.
 
 ## The Clean Copy family
 

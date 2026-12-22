@@ -40,8 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       if (response && response.content) {
-        // Popup closes on focus loss — write to clipboard here too so the
-        // popup path works even if the offscreen channel hiccups.
+        // The background script only returns the text here; the popup copies it.
         navigator.clipboard.writeText(response.content).then(() => {
           statusDiv.textContent = `✅ Copied! (${response.content.length} chars)`;
           statusDiv.className = 'status success';
@@ -108,9 +107,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // Pro state drives the footer link label; click opens the options page.
   chrome.runtime.sendMessage({ type: 'get-pro-state' }, (state) => {
     const active = !!(state && state.active);
-    proLink.innerHTML = active
-      ? '✓ Pro active <span class="pro-badge">PRO</span>'
-      : 'Pro $19/yr <span class="pro-badge">Soon</span>';
+    const badge = document.createElement('span');
+    badge.className = 'pro-badge';
+    badge.textContent = active ? 'PRO' : 'Buy';
+    proLink.replaceChildren(active ? '✓ Pro active ' : 'Pro $19/yr ', badge);
   });
 
   proLink.addEventListener('click', (e) => {

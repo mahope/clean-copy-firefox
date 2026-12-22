@@ -1,10 +1,12 @@
 /**
- * Clean Copy — Background Service Worker
+ * Clean Copy — Background script (Firefox event page)
  * Context menu, keyboard shortcut, HTML→Markdown conversion,
- * clipboard via offscreen document, toast injected on demand.
+ * clipboard, toast injected on demand.
  * Permissions: activeTab only — no host_permissions, no static content scripts.
  * Pro: custom cleanup rules from chrome.storage are applied after every copy.
  */
+
+// CleanCopyLicense comes from license.js, listed first in manifest background.scripts.
 
 const CLEAN_RULES = [
   { pattern: /[\u201C\u201D]/g, replacement: '"' },
@@ -359,7 +361,7 @@ function htmlToMarkdown(html) {
  * applied to the final output after normal cleaning. A rule that
  * fails to compile is skipped silently — copying must never break. */
 
-let proState = { active: false, compiled: [], version: 0 };
+let proState = { active: false, compiled: [], version: 0, license: {} };
 
 function compileRules(rules) {
   if (!Array.isArray(rules)) return [];
@@ -381,16 +383,70 @@ function applyCompiled(text) {
   return cleanText(out);
 }
 
-chrome.storage.local.get(['proLicense', 'customRules'], (d) => {
-  proState.active = !!d.proLicense;
-  proState.compiled = proState.active ? compileRules(d.customRules) : [];
+/* Pro is active while a key is stored and its last successful validation is
+ * at most 7 days old (offline grace). Checked at use time, so a worker that
+ * stays alive past the grace period still locks Pro. */
+function proActiveNow() {
+  return CleanCopyLicense.isProActive(proState.license, Date.now());
+}
+
+const PRO_KEYS = ['proLicense', 'proExpires', 'validatedAt', 'deviceId', 'customRules'];
+
+function loadProState(d) {
+  proState.license = { proLicense: d.proLicense, validatedAt: d.validatedAt };
+  proState.active = proActiveNow();
+  proState.compiled = d.proLicense ? compileRules(d.customRules) : [];
+}
+
+/* Re-validate in the background about once a day so paying users keep Pro
+ * without opening the options page. Attempts are at most one per hour,
+ * stored because Firefox unloads this page when idle; validatedAt is only
+ * moved on a successful check. */
+let revalidating = false;
+async function maybeRevalidate() {
+  const now = Date.now();
+  if (revalidating) return;
+  if (!CleanCopyLicense.needsRevalidation(proState.license, now)) return;
+  revalidating = true;
+  try {
+    const d = await chrome.storage.local.get(['proLicense', 'deviceId', 'lastRevalidateAt']);
+    if (!d || !d.proLicense) return;
+    if (Math.abs(now - d.lastRevalidateAt) < 60 * 60 * 1000) return;
+    if (!await CleanCopyLicense.hasConsent(chrome.permissions)) return;
+    let device = d.deviceId;
+    if (!CleanCopyLicense.isValidDeviceId(device)) {
+      device = CleanCopyLicense.newDeviceId();
+      await chrome.storage.local.set({ deviceId: device });
+    }
+    await chrome.storage.local.set({ lastRevalidateAt: now });
+    const res = await CleanCopyLicense.check(CleanCopyLicense.fetchPost, d.proLicense, device);
+    // The key may have been replaced or removed on the options page meanwhile.
+    if ((await chrome.storage.local.get(['proLicense'])).proLicense !== d.proLicense) return;
+    if (res.result === 'valid') {
+      await chrome.storage.local.set({ proExpires: res.expiresAt || '', validatedAt: Date.now() });
+    } else if (res.result === 'invalid') {
+      await chrome.storage.local.remove(['proLicense', 'proExpires', 'validatedAt']);
+    }
+    // 'temporary': keep the cached status; proActiveNow() enforces the grace period.
+  } catch (e) {
+    // Never let license checks break copying.
+  } finally {
+    revalidating = false;
+  }
+}
+
+// Firefox unloads the event page when idle, so handlers wait for this before
+// they read proState after a wake-up.
+const proReady = new Promise((resolve) => {
+  chrome.storage.local.get(PRO_KEYS, (d) => {
+    loadProState(d || {});
+    resolve();
+    maybeRevalidate();
+  });
 });
 chrome.storage.onChanged.addListener((changes) => {
-  if (changes.customRules || changes.proLicense) {
-    chrome.storage.local.get(['proLicense', 'customRules'], (d) => {
-      proState.active = !!d.proLicense;
-      proState.compiled = proState.active ? compileRules(d.customRules) : [];
-    });
+  if (changes.customRules || changes.proLicense || changes.validatedAt) {
+    chrome.storage.local.get(PRO_KEYS, (d) => loadProState(d || {}));
   }
 });
 
@@ -435,40 +491,19 @@ async function processSelection(tabId, mode) {
 
 /** Apply Pro custom rules to a finished conversion result. */
 function withProRules(result) {
+  maybeRevalidate();
+  proState.active = proActiveNow();
   if (!result || result.error || !proState.active || !result.content) return result;
   return { ...result, content: applyCompiled(result.content), proApplied: true };
 }
 
 /**
- * Copy to clipboard via offscreen document.
- * Robust: reuses existing document, waits for it to be ready before sending.
+ * Copy to clipboard. Firefox event pages can write directly with the
+ * clipboardWrite permission; there is no chrome.offscreen in Firefox.
  */
 async function copyToClipboard(text) {
   try {
-    // Has contextIds check: createDocument throws if one already exists — handle that.
-    const hasOffscreen = await chrome.offscreen.hasDocument?.();
-    if (!hasOffscreen) {
-      await chrome.offscreen.createDocument({
-        url: chrome.runtime.getURL('offscreen.html'),
-        reasons: ['CLIPBOARD'],
-        justification: 'Copy cleaned text to clipboard'
-      });
-    }
-    // Wait until the offscreen page signals readiness (avoids lost messages).
-    await new Promise((resolve) => {
-      const timeout = setTimeout(resolve, 1500); // safety net
-      const listener = (msg) => {
-        if (msg.type === 'offscreen-ready') {
-          clearTimeout(timeout);
-          chrome.runtime.onMessage.removeListener(listener);
-          resolve();
-        }
-      };
-      chrome.runtime.onMessage.addListener(listener);
-      chrome.runtime.sendMessage({ type: 'ping-offscreen' }).catch(() => {});
-    });
-    const response = await chrome.runtime.sendMessage({ type: 'copy', text });
-    if (!response || !response.success) throw new Error('Offscreen copy failed');
+    await navigator.clipboard.writeText(text);
     return true;
   } catch (err) {
     console.error('Clipboard error:', err);
@@ -507,6 +542,7 @@ async function showToast(tabId, message, isError = false) {
 }
 
 async function doCopy(tabId, mode) {
+  await proReady;
   const result = withProRules(await processSelection(tabId, mode));
   if (result.error) {
     await showToast(tabId, result.error, true);
@@ -559,6 +595,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         sendResponse({ error: 'No active tab.' });
         return;
       }
+      await proReady;
       const result = withProRules(await processSelection(tabs[0].id, request.mode || 'plain'));
       sendResponse(result);
     });
@@ -582,12 +619,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ error: `Could not process: ${err.message}` });
       return false;
     }
-    sendResponse(withProRules({ content }));
-    return false;
+    proReady.then(() => sendResponse(withProRules({ content })));
+    return true;
   }
 
   if (request.type === 'get-pro-state') {
-    sendResponse({ active: proState.active });
-    return false;
+    proReady.then(() => sendResponse({ active: proActiveNow() }));
+    return true;
   }
 });

@@ -1,15 +1,19 @@
 {
   "manifest_version": 3,
   "name": "Clean Copy MD",
-  "version": "1.5.2",
+  "version": "1.5.5",
   "description": "Copy any text as clean, formatted Markdown. No more messy pastes — just right-click and copy.",
   "browser_specific_settings": {
     "gecko": {
       "id": "clean-copy-md@mahoje.dk",
-      "strict_min_version": "115.0",
+      "strict_min_version": "142.0",
       "data_collection_permissions": {
         "required": [
           "none"
+        ],
+        "optional": [
+          "authenticationInfo",
+          "technicalAndInteraction"
         ]
       }
     }
@@ -27,6 +31,7 @@
   },
   "background": {
     "scripts": [
+      "license.js",
       "background.js"
     ]
   },
