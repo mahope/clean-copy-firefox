@@ -26,6 +26,10 @@
   var GRACE_MS = 7 * DAY_MS;
   // Background re-validation interval (well inside the grace period).
   var REVALIDATE_MS = DAY_MS;
+  // What a license call transmits, in Firefox's data-consent categories: the
+  // key (authenticationInfo) and the random device ID (technicalAndInteraction).
+  // Must match data_collection_permissions.optional in manifest.json.
+  var DATA_COLLECTION = ['authenticationInfo', 'technicalAndInteraction'];
   var ENDPOINTS = ['activate', 'validate', 'deactivate'];
 
   function normalizeKey(raw) {
@@ -154,6 +158,28 @@
     return r.status === 200 && !!r.data.ok;
   }
 
+  /**
+   * Ask for consent to send the key and device ID. Firefox only shows the
+   * prompt inside a user gesture, so call this before any await.
+   */
+  async function requestConsent(permissions) {
+    try {
+      return await permissions.request({ data_collection: DATA_COLLECTION.slice() });
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** Has the user allowed license calls? Can be withdrawn in about:addons. */
+  async function hasConsent(permissions) {
+    try {
+      var granted = (await permissions.getAll()).data_collection || [];
+      return DATA_COLLECTION.every(function (t) { return granted.indexOf(t) !== -1; });
+    } catch (e) {
+      return false;
+    }
+  }
+
   /** `post` implementation on top of fetch (browser and Node 18+). */
   async function fetchPost(url, body) {
     var res = await fetch(url, {
@@ -185,6 +211,9 @@
     activate: activate,
     check: check,
     deactivate: deactivate,
+    DATA_COLLECTION: DATA_COLLECTION,
+    requestConsent: requestConsent,
+    hasConsent: hasConsent,
     fetchPost: fetchPost,
   };
 });

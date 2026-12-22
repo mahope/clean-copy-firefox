@@ -108,9 +108,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // Pro state drives the footer link label; click opens the options page.
   chrome.runtime.sendMessage({ type: 'get-pro-state' }, (state) => {
     const active = !!(state && state.active);
-    proLink.innerHTML = active
-      ? '✓ Pro active <span class="pro-badge">PRO</span>'
-      : 'Pro $19/yr <span class="pro-badge">Buy</span>';
+    const badge = document.createElement('span');
+    badge.className = 'pro-badge';
+    badge.textContent = active ? 'PRO' : 'Buy';
+    proLink.replaceChildren(active ? '✓ Pro active ' : 'Pro $19/yr ', badge);
   });
 
   proLink.addEventListener('click', (e) => {

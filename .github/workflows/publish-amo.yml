@@ -2,6 +2,7 @@ name: Publish to Firefox Add-ons (AMO)
 
 # Tag vX.Y.Z or vX.Y.Z-fx (matching manifest.json "version") -> lint,
 # then sign + submit to addons.mozilla.org on the listed channel.
+# Files left out of the package are listed in web-ext-config.mjs.
 # Requires AMO_JWT_ISSUER / AMO_JWT_SECRET (see README.md, "Publishing").
 # The first listed submission must be made manually in the Developer Hub;
 # the API can only submit new versions of an existing add-on.
@@ -13,10 +14,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  # Files that must never end up in the signed xpi
-  WEB_EXT_IGNORE_FILES: ".github/** tools/** README.md *.gif web-ext-artifacts/**"
 
 jobs:
   publish:
@@ -30,8 +27,8 @@ jobs:
 
       - name: Run extension logic tests
         run: node tools/test_clean_copy.js
-      - name: Run license tests
-        run: node --test tools/license.test.js
+      - name: Run license and background tests
+        run: node --test tools/license.test.js tools/background.test.js
 
       - name: Version sanity check (manifest == tag)
         run: |
@@ -44,7 +41,7 @@ jobs:
           echo "VERSION=${VER}" >> "$GITHUB_ENV"
 
       - name: web-ext lint
-        run: npx --yes web-ext@10 lint --source-dir . --ignore-files $WEB_EXT_IGNORE_FILES
+        run: npx --yes web-ext@10 lint --warnings-as-errors
 
       - name: web-ext sign (listed channel)
         env:
@@ -55,11 +52,8 @@ jobs:
             || { echo "::error::AMO_JWT_ISSUER / AMO_JWT_SECRET not set (see README.md, Publishing)"; exit 1; }
           # --approval-timeout 0: submit and return; listed versions wait for AMO review anyway
           npx --yes web-ext@10 sign \
-            --source-dir . \
-            --artifacts-dir web-ext-artifacts \
             --channel listed \
-            --approval-timeout 0 \
-            --ignore-files $WEB_EXT_IGNORE_FILES
+            --approval-timeout 0
 
       - name: Keep the submitted xpi as a build artifact
         if: always()

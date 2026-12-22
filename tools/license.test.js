@@ -164,3 +164,27 @@ test('buy link is the Clean Copy Pro payment link with source tracking', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'options.html'), 'utf8');
   assert.ok(html.includes('href="' + L.BUY_URL.replace(/&/g, '&amp;') + '"'));
 });
+
+test('manifest declares exactly the data a license call sends, as optional', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'manifest.json'), 'utf8'));
+  assert.deepStrictEqual(m.browser_specific_settings.gecko.data_collection_permissions, {
+    required: ['none'], optional: L.DATA_COLLECTION,
+  });
+  assert.deepStrictEqual(Object.keys(L.buildRequest('validate', KEY, DEVICE).body).sort(),
+    ['device_id', 'license_key', 'product']);
+});
+
+test('consent: requested types, refusal and errors', async () => {
+  let asked;
+  assert.strictEqual(await L.requestConsent({ request: async (p) => { asked = p; return true; } }), true);
+  assert.deepStrictEqual(asked, { data_collection: ['authenticationInfo', 'technicalAndInteraction'] });
+  assert.strictEqual(await L.requestConsent({ request: async () => false }), false);
+  assert.strictEqual(await L.requestConsent({ request: async () => { throw new Error('no gesture'); } }), false);
+});
+
+test('consent: needs every type, and missing support counts as no', async () => {
+  const having = (data_collection) => ({ getAll: async () => ({ data_collection }) });
+  assert.strictEqual(await L.hasConsent(having(L.DATA_COLLECTION)), true);
+  assert.strictEqual(await L.hasConsent(having(['technicalAndInteraction'])), false);
+  assert.strictEqual(await L.hasConsent(having(undefined)), false);
+});

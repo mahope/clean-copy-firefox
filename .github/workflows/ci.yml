@@ -15,8 +15,8 @@ jobs:
           node-version: 20
       - name: Run extension logic tests
         run: node tools/test_clean_copy.js
-      - name: Run license tests
-        run: node --test tools/license.test.js
+      - name: Run license and background tests
+        run: node --test tools/license.test.js tools/background.test.js
       - name: Manifest sanity (MV2 Firefox)
         run: |
           node -e "
@@ -25,3 +25,5 @@ jobs:
             if (![2,3].includes(m.manifest_version)) throw new Error('unexpected manifest_version: ' + m.manifest_version);
             console.log('✅ manifest ok:', m.name, m.version);
           "
+      - name: web-ext lint
+        run: npx --yes web-ext@10 lint --warnings-as-errors

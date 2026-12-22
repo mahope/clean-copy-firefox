@@ -56,7 +56,9 @@ function clearLicense() {
 
 async function checkSavedLicense(stored) {
   const key = stored.proLicense;
-  const res = await L.check(L.fetchPost, key, await deviceId());
+  const consent = await L.hasConsent(chrome.permissions);
+  const res = consent ? await L.check(L.fetchPost, key, await deviceId())
+    : { result: 'temporary', message: 'Paste your key and click Activate to allow the license check.' };
   if (res.result === 'valid') {
     await saveValid(key, res);
     showLicensed(res.expiresAt);
@@ -72,7 +74,8 @@ async function checkSavedLicense(stored) {
   // last successful validation, then lock it until a validation succeeds.
   if (L.isProActive(stored, Date.now())) {
     const until = new Date(stored.validatedAt + L.GRACE_MS).toISOString().slice(0, 10);
-    showLicensed(stored.proExpires, 'The license server is unreachable, so Pro keeps working offline until ' + until + '.');
+    showLicensed(stored.proExpires, (consent ? 'The license server is unreachable, so Pro keeps working offline until '
+      : 'License checks are turned off in the add-on permissions, so Pro stops on ') + until + '.');
     return true;
   }
   showUnlicensed('Pro is paused: the license could not be checked for more than 7 days. ' + res.message, true);
@@ -104,6 +107,11 @@ document.addEventListener('DOMContentLoaded', () => {
       setStatus(licStatus, L.errorMessage(400), 'error');
       return;
     }
+    // Must stay the first await: Firefox drops the user gesture after that.
+    if (!await L.requestConsent(chrome.permissions)) {
+      setStatus(licStatus, 'Pro needs your permission to send the license key and a random device ID to mahope.tools. Nothing was sent.', 'error');
+      return;
+    }
     setStatus(licStatus, 'Checking license…');
     const res = await L.activate(L.fetchPost, key, await deviceId());
     if (res.result === 'valid') {
@@ -118,7 +126,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('deactivate').addEventListener('click', async () => {
     const data = await new Promise((resolve) => chrome.storage.local.get(['proLicense'], resolve));
     // Free the seat on the server (best effort), then remove locally regardless.
-    const freed = data.proLicense ? await L.deactivate(L.fetchPost, data.proLicense, await deviceId()) : false;
+    const canCall = data.proLicense && await L.hasConsent(chrome.permissions);
+    const freed = canCall ? await L.deactivate(L.fetchPost, data.proLicense, await deviceId()) : false;
     await clearLicense();
     showUnlicensed(freed ? 'License removed from this device.'
       : 'License removed from this device. The server could not be reached, so the device slot may still count as used.');

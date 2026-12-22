@@ -6,11 +6,7 @@
  * Pro: custom cleanup rules from chrome.storage are applied after every copy.
  */
 
-// Shared license logic. Chrome's service worker loads it here; Firefox lists
-// license.js before background.js in manifest "background.scripts".
-if (typeof CleanCopyLicense === 'undefined' && typeof importScripts === 'function') {
-  importScripts('license.js');
-}
+// CleanCopyLicense comes from license.js, listed first in manifest background.scripts.
 
 const CLEAN_RULES = [
   { pattern: /[\u201C\u201D]/g, replacement: '"' },
@@ -416,6 +412,7 @@ async function maybeRevalidate() {
   try {
     const d = await chrome.storage.local.get(['proLicense', 'deviceId']);
     if (!d || !d.proLicense) return;
+    if (!await CleanCopyLicense.hasConsent(chrome.permissions)) return;
     let device = d.deviceId;
     if (!CleanCopyLicense.isValidDeviceId(device)) {
       device = CleanCopyLicense.newDeviceId();
@@ -435,9 +432,14 @@ async function maybeRevalidate() {
   }
 }
 
-chrome.storage.local.get(PRO_KEYS, (d) => {
-  loadProState(d || {});
-  maybeRevalidate();
+// Firefox unloads the event page when idle, so handlers wait for this before
+// they read proState after a wake-up.
+const proReady = new Promise((resolve) => {
+  chrome.storage.local.get(PRO_KEYS, (d) => {
+    loadProState(d || {});
+    resolve();
+    maybeRevalidate();
+  });
 });
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.customRules || changes.proLicense || changes.validatedAt) {
@@ -493,35 +495,12 @@ function withProRules(result) {
 }
 
 /**
- * Copy to clipboard via offscreen document.
- * Robust: reuses existing document, waits for it to be ready before sending.
+ * Copy to clipboard. Firefox event pages can write directly with the
+ * clipboardWrite permission; there is no chrome.offscreen in Firefox.
  */
 async function copyToClipboard(text) {
   try {
-    // Has contextIds check: createDocument throws if one already exists — handle that.
-    const hasOffscreen = await chrome.offscreen.hasDocument?.();
-    if (!hasOffscreen) {
-      await chrome.offscreen.createDocument({
-        url: chrome.runtime.getURL('offscreen.html'),
-        reasons: ['CLIPBOARD'],
-        justification: 'Copy cleaned text to clipboard'
-      });
-    }
-    // Wait until the offscreen page signals readiness (avoids lost messages).
-    await new Promise((resolve) => {
-      const timeout = setTimeout(resolve, 1500); // safety net
-      const listener = (msg) => {
-        if (msg.type === 'offscreen-ready') {
-          clearTimeout(timeout);
-          chrome.runtime.onMessage.removeListener(listener);
-          resolve();
-        }
-      };
-      chrome.runtime.onMessage.addListener(listener);
-      chrome.runtime.sendMessage({ type: 'ping-offscreen' }).catch(() => {});
-    });
-    const response = await chrome.runtime.sendMessage({ type: 'copy', text });
-    if (!response || !response.success) throw new Error('Offscreen copy failed');
+    await navigator.clipboard.writeText(text);
     return true;
   } catch (err) {
     console.error('Clipboard error:', err);
@@ -560,6 +539,7 @@ async function showToast(tabId, message, isError = false) {
 }
 
 async function doCopy(tabId, mode) {
+  await proReady;
   const result = withProRules(await processSelection(tabId, mode));
   if (result.error) {
     await showToast(tabId, result.error, true);
@@ -612,6 +592,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         sendResponse({ error: 'No active tab.' });
         return;
       }
+      await proReady;
       const result = withProRules(await processSelection(tabs[0].id, request.mode || 'plain'));
       sendResponse(result);
     });
@@ -635,13 +616,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ error: `Could not process: ${err.message}` });
       return false;
     }
-    sendResponse(withProRules({ content }));
-    return false;
+    proReady.then(() => sendResponse(withProRules({ content })));
+    return true;
   }
 
   if (request.type === 'get-pro-state') {
-    proState.active = proActiveNow();
-    sendResponse({ active: proState.active });
-    return false;
+    proReady.then(() => sendResponse({ active: proActiveNow() }));
+    return true;
   }
 });
