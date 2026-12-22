@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Add-on ID | `clean-copy-md@mahope.dk` (permanent after the first upload) |
+| Add-on ID | `clean-copy-md@mahoje.dk` (permanent after the first upload) |
 | Name | Clean Copy MD |
 | Summary and description | [listing-en.md](listing-en.md) (default), [listing-da.md](listing-da.md) |
 | Categories | Web Development; Other |
